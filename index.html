@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YouTube Video Cutter & Merger</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-black text-white">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const App = () => {
+            const [backendUrl, setBackendUrl] = useState(localStorage.getItem('yt_backend_url') || '');
+            const [searchQuery, setSearchQuery] = useState('');
+            const [searchResults, setSearchResults] = useState([]);
+            const [loading, setLoading] = useState(false);
+            const [clips, setClips] = useState([]);
+            const [sessionId, setSessionId] = useState(null);
+            const [merging, setMerging] = useState(false);
+            const [history, setHistory] = useState([]);
+            const [activeTab, setActiveTab] = useState('search');
+            const [selectedVideo, setSelectedVideo] = useState(null);
+            const [startTime, setStartTime] = useState('');
+            const [endTime, setEndTime] = useState('');
+            const [finalTitle, setFinalTitle] = useState('');
+            const [previewUrl, setPreviewUrl] = useState(null);
+
+            useEffect(() => {
+                localStorage.setItem('yt_backend_url', backendUrl);
+                if (backendUrl) {
+                    loadHistory();
+                    generateSessionId();
+                }
+            }, [backendUrl]);
+
+            const generateSessionId = () => {
+                setSessionId('session_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9));
+            };
+
+            const loadHistory = async () => {
+                try {
+                    const response = await fetch(`${backendUrl}/history`);
+                    const data = await response.json();
+                    setHistory(data);
+                } catch (err) {
+                    console.error("Failed to load history", err);
+                }
+            };
+
+            const handleSearch = async (e) => {
+                e.preventDefault();
+                if (!searchQuery) return;
+                
+                setLoading(true);
+                try {
+                    const response = await fetch(`${backendUrl}/search?q=${encodeURIComponent(searchQuery)}&lang=ta&country=IN`);
+                    const data = await response.json();
+                    setSearchResults(data);
+                    setActiveTab('search');
+                } catch (err) {
+                    alert("Search failed: " + err.message);
+                }
+                setLoading(false);
+            };
+
+            const handleAddClip = async () => {
+                if (!selectedVideo || !endTime) {
+                    alert("Please select a video and set end time");
+                    return;
+                }
+
+                setLoading(true);
+                try {
+                    const response = await fetch(`${backendUrl}/download-clip`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            url: selectedVideo.url,
+                            start_time: startTime || '0',
+                            end_time: endTime,
+                            title: selectedVideo.title,
+                            session_id: sessionId
+                        })
+                    });
+                    
+                    const result = await response.json();
+                    if (result.success) {
+                        const newClip = {
+                            id: clips.length + 1,
+                            path: result.clip_path,
+                            title: selectedVideo.title,
+                            start: startTime || '0',
+                            end: endTime,
+                            duration: result.clip_duration,
+                            thumbnail: selectedVideo.thumbnail
+                        };
+                        setClips([...clips, newClip]);
+                        setSelectedVideo(null);
+                        setStartTime('');
+                        setEndTime('');
+                        alert(`✅ Clip ${clips.length + 1} added!`);
+                    } else {
+                        alert("Error: " + result.error);
+                    }
+                } catch (err) {
+                    alert("Failed to add clip: " + err.message);
+                }
+                setLoading(false);
+            };
+
+            const handleMergeVideos = async () => {
+                if (clips.length < 2) {
+                    alert("Add at least 2 clips to merge!");
+                    return;
+                }
+
+                if (!finalTitle) {
+                    alert("Please enter a title for the merged video!");
+                    return;
+                }
+
+                setMerging(true);
+                try {
+                    const response = await fetch(`${backendUrl}/merge-clips`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            session_id: sessionId,
+                            clips: clips,
+                            final_title: finalTitle
+                        })
+                    });
+                    
+                    const result = await response.json();
+                    if (result.success) {
+                        alert(`✅ Successfully merged ${clips.length} clips!`);
+                        setPreviewUrl(result.drive_link);
+                        setClips([]);
+                        setFinalTitle('');
+                        generateSessionId();
+                        loadHistory();
+                    } else {
+                        alert("Error: " + result.error);
+                    }
+                } catch (err) {
+                    alert("Merge failed: " + err.message);
+                }
+                setMerging(false);
+            };
+
+            const removeClip = (index) => {
+                const newClips = clips.filter((_, i) => i !== index);
+                setClips(newClips);
+            };
+
+            const VideoPlayer = ({ url }) => (
+                <div className="fixed bottom-4 right-4 w-96 bg-zinc-900 rounded-xl shadow-2xl border border-zinc-700 z-50">
+                    <div className="p-3 bg-zinc-800 rounded-t-xl flex justify-between items-center">
+                        <span className="text-sm font-bold">🎬 Preview Player</span>
+                        <button onClick={() => setPreviewUrl(null)} className="text-red-500">✕</button>
+                    </div>
+                    <iframe 
+                        src={`https://drive.google.com/file/d/${url.split('/')[-2]}/preview`}
+                        className="w-full h-56 rounded-b-xl"
+                        allow="autoplay"
+                    ></iframe>
+                </div>
+            );
+
+            return (
+                <div className="max-w-7xl mx-auto p-6">
+                    {/* Header */}
+                    <div className="flex items-center justify-between mb-8">
+                        <div className="flex items-center gap-3">
+                            <div className="bg-red-600 p-2 rounded-lg">
+                                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-2M4 8h16M12 4v16" />
+                                </svg>
+                            </div>
+                            <h1 className="text-2xl font-bold">YouTube <span className="text-red-500">Cutter & Merger</span></h1>
+                        </div>
+                        
+                        <input 
+                            type="text"
+                            className="bg-zinc-900 border border-zinc-700 px-3 py-2 rounded-lg text-sm w-96 font-mono text-green-400"
+                            placeholder="Cloudflare Tunnel URL"
+                            value={backendUrl}
+                            onChange={(e) => setBackendUrl(e.target.value)}
+                        />
+                    </div>
+
+                    {/* Tabs */}
+                    <div className="flex gap-2 mb-6 border-b border-zinc-800">
+                        {[
+                            {id: 'search', name: '🔍 Search & Add Clips'},
+                            {id: 'clips', name: `✂️ Clips (${clips.length})`},
+                            {id: 'history', name: '📋 History'}
+                        ].map(tab => (
+                            <button
+                                key={tab.id}
+                                onClick={() => setActiveTab(tab.id)}
+                                className={`px-6 py-2 font-semibold transition-colors ${
+                                    activeTab === tab.id 
+                                        ? 'text-red-500 border-b-2 border-red-500' 
+                                        : 'text-zinc-500 hover:text-zinc-300'
+                                }`}
+                            >
+                                {tab.name}
+                            </button>
+                        ))}
+                    </div>
+
+                    {/* Search Tab */}
+                    {activeTab === 'search' && (
+                        <>
+                            <form onSubmit={handleSearch} className="bg-zinc-900 p-6 rounded-xl border border-zinc-800 mb-6">
+                                <div className="flex gap-3">
+                                    <input
+                                        type="text"
+                                        className="flex-1 bg-black border border-zinc-700 p-3 rounded-lg outline-none focus:border-red-500"
+                                        placeholder="Search YouTube videos..."
+                                        value={searchQuery}
+                                        onChange={(e) => setSearchQuery(e.target.value)}
+                                    />
+                                    <button type="submit" className="bg-red-600 px-6 rounded-lg font-semibold hover:bg-red-700">
+                                        {loading ? '...' : 'Search'}
+                                    </button>
+                                </div>
+                            </form>
+
+                            {/* Video Selection & Time Controls */}
+                            {selectedVideo && (
+                                <div className="bg-green-900/20 border border-green-500/30 p-4 rounded-lg mb-6">
+                                    <div className="flex justify-between items-start mb-4">
+                                        <div>
+                                            <p className="text-sm text-green-400">Selected Video:</p>
+                                            <p className="font-semibold">{selectedVideo.title}</p>
+                                            <p className="text-xs text-zinc-400">{selectedVideo.channel}</p>
+                                        </div>
+                                        <button onClick={() => setSelectedVideo(null)} className="text-red-400 text-sm">Change</button>
+                                    </div>
+                                    
+                                    <div className="grid grid-cols-2 gap-4 mb-4">
+                                        <div>
+                                            <label className="text-xs text-zinc-500 block mb-2">Start Time (MM:SS or seconds)</label>
+                                            <input
+                                                type="text"
+                                                className="w-full bg-black border border-zinc-700 p-2 rounded-lg"
+                                                value={startTime}
+                                                onChange={(e) => setStartTime(e.target.value)}
+                                                placeholder="0 or 00:00"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="text-xs text-zinc-500 block mb-2">End Time *</label>
+                                            <input
+                                                type="text"
+                                                className="w-full bg-black border border-zinc-700 p-2 rounded-lg"
+                                                value={endTime}
+                                                onChange={(e) => setEndTime(e.target.value)}
+                                                placeholder="e.g., 120 or 02:00"
+                                                required
+                                            />
+                                        </div>
+                                    </div>
+                                    
+                                    <button
+                                        onClick={handleAddClip}
+                                        disabled={loading}
+                                        className="w-full bg-blue-600 p-2 rounded-lg font-semibold hover:bg-blue-700"
+                                    >
+                                        ➕ Add as Clip
+                                    </button>
+                                </div>
+                            )}
+
+                            {/* Search Results */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                {searchResults.map(video => (
+                                    <div key={video.id} className="bg-zinc-900 rounded-xl overflow-hidden border border-zinc-800 hover:border-red-500/50 transition-all">
+                                        <img src={video.thumbnail} className="w-full aspect-video object-cover" />
+                                        <div className="p-4">
+                                            <h3 className="font-semibold text-sm line-clamp-2 mb-2">{video.title}</h3>
+                                            <p className="text-xs text-zinc-500 mb-3">{video.channel}</p>
+                                            <button
+                                                onClick={() => setSelectedVideo(video)}
+                                                className="w-full bg-red-600 py-2 rounded-lg text-sm font-semibold hover:bg-red-700"
+                                            >
+                                                Select for Clip
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </>
+                    )}
+
+                    {/* Clips Tab */}
+                    {activeTab === 'clips' && (
+                        <div>
+                            {clips.length === 0 ? (
+                                <div className="bg-zinc-900 p-8 rounded-xl text-center text-zinc-500">
+                                    No clips added yet. Search and add clips to merge!
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="bg-zinc-900 p-6 rounded-xl border border-zinc-800 mb-6">
+                                        <div className="mb-4">
+                                            <label className="text-sm font-semibold block mb-2">Final Video Title</label>
+                                            <input
+                                                type="text"
+                                                className="w-full bg-black border border-zinc-700 p-3 rounded-lg"
+                                                placeholder="Enter title for merged video..."
+                                                value={finalTitle}
+                                                onChange={(e) => setFinalTitle(e.target.value)}
+                                            />
+                                        </div>
+                                        
+                                        <button
+                                            onClick={handleMergeVideos}
+                                            disabled={merging || clips.length < 2}
+                                            className="w-full bg-purple-600 p-3 rounded-lg font-semibold hover:bg-purple-700 disabled:opacity-50"
+                                        >
+                                            {merging ? '🔗 Merging & Uploading...' : `🔗 Merge ${clips.length} Clips & Upload to Drive`}
+                                        </button>
+                                    </div>
+
+                                    <div className="space-y-3">
+                                        {clips.map((clip, idx) => (
+                                            <div key={clip.id} className="bg-zinc-900 p-4 rounded-xl border border-zinc-800 flex gap-4">
+                                                <img src={clip.thumbnail} className="w-32 h-20 object-cover rounded" />
+                                                <div className="flex-1">
+                                                    <h3 className="font-semibold text-sm mb-1">Clip {idx + 1}: {clip.title}</h3>
+                                                    <p className="text-xs text-zinc-500">
+                                                        Duration: {Math.floor(clip.duration)}s | 
+                                                        From {clip.start} → {clip.end}
+                                                    </p>
+                                                </div>
+                                                <button
+                                                    onClick={() => removeClip(idx)}
+                                                    className="text-red-500 hover:text-red-400"
+                                                >
+                                                    Remove
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    )}
+
+                    {/* History Tab */}
+                    {activeTab === 'history' && (
+                        <div className="space-y-4">
+                            {history.length === 0 ? (
+                                <div className="bg-zinc-900 p-8 rounded-xl text-center text-zinc-500">
+                                    No videos processed yet.
+                                </div>
+                            ) : (
+                                history.reverse().map((item, idx) => (
+                                    <div key={idx} className="bg-zinc-900 p-4 rounded-xl border border-zinc-800">
+                                        <div className="flex justify-between items-start">
+                                            <div className="flex-1">
+                                                <h3 className="font-semibold mb-1">
+                                                    {item.video_title}
+                                                    {item.type === 'merged' && (
+                                                        <span className="text-xs bg-purple-600 ml-2 px-2 py-1 rounded">Merged</span>
+                                                    )}
+                                                </h3>
+                                                {item.type === 'merged' ? (
+                                                    <p className="text-xs text-zinc-500">
+                                                        Merged {item.total_clips} clips | 
+                                                        Processed: {new Date(item.timestamp).toLocaleString()}
+                                                    </p>
+                                                ) : (
+                                                    <p className="text-xs text-zinc-500">
+                                                        Cut: {item.start_time} → {item.end_time} | 
+                                                        Processed: {new Date(item.timestamp).toLocaleString()}
+                                                    </p>
+                                                )}
+                                                <div className="flex gap-3 mt-3">
+                                                    <a href={item.drive_link} target="_blank" className="text-green-400 text-sm hover:underline">
+                                                        ▶️ Watch on Drive
+                                                    </a>
+                                                </div>
+                                            </div>
+                                            <button
+                                                onClick={() => setPreviewUrl(item.drive_link)}
+                                                className="bg-zinc-800 px-3 py-1 rounded text-xs hover:bg-zinc-700"
+                                            >
+                                                Preview
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    )}
+
+                    {previewUrl && <VideoPlayer url={previewUrl} />}
+                </div>
+            );
+        };
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>
