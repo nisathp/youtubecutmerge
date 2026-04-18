@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>YouTube Video Cutter & Merger</title>
+    <title>YouTube Advanced Search & Video Cutter</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
@@ -17,31 +17,57 @@
 
         const App = () => {
             const [backendUrl, setBackendUrl] = useState(localStorage.getItem('yt_backend_url') || '');
-            const [searchQuery, setSearchQuery] = useState('');
+            
+            // Search parameters
+            const [searchType, setSearchType] = useState('normal');
+            const [query, setQuery] = useState('');
+            const [channelName, setChannelName] = useState('');
+            const [politicalParty, setPoliticalParty] = useState('');
+            const [incidentName, setIncidentName] = useState('');
+            const [videoLink, setVideoLink] = useState('');
+            
+            // Filters
+            const [language, setLanguage] = useState('');
+            const [country, setCountry] = useState('');
+            const [videoType, setVideoType] = useState(''); // 'short' or ''
+            const [videoDuration, setVideoDuration] = useState('');
+            const [orderBy, setOrderBy] = useState('date');
+            
+            // Date filters
+            const [year, setYear] = useState('');
+            const [afterYear, setAfterYear] = useState('');
+            const [beforeYear, setBeforeYear] = useState('');
+            const [publishedAfter, setPublishedAfter] = useState('');
+            const [publishedBefore, setPublishedBefore] = useState('');
+            
+            // Stats filters
+            const [minViews, setMinViews] = useState('');
+            const [maxViews, setMaxViews] = useState('');
+            const [minLikes, setMinLikes] = useState('');
+            
             const [searchResults, setSearchResults] = useState([]);
             const [loading, setLoading] = useState(false);
+            const [showFilters, setShowFilters] = useState(false);
+            
+            // Video cutting/merging state
             const [clips, setClips] = useState([]);
             const [sessionId, setSessionId] = useState(null);
-            const [merging, setMerging] = useState(false);
-            const [history, setHistory] = useState([]);
-            const [activeTab, setActiveTab] = useState('search');
             const [selectedVideo, setSelectedVideo] = useState(null);
             const [startTime, setStartTime] = useState('');
             const [endTime, setEndTime] = useState('');
             const [finalTitle, setFinalTitle] = useState('');
+            const [merging, setMerging] = useState(false);
+            const [history, setHistory] = useState([]);
+            const [activeTab, setActiveTab] = useState('search');
             const [previewUrl, setPreviewUrl] = useState(null);
 
             useEffect(() => {
                 localStorage.setItem('yt_backend_url', backendUrl);
                 if (backendUrl) {
                     loadHistory();
-                    generateSessionId();
+                    setSessionId('session_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9));
                 }
             }, [backendUrl]);
-
-            const generateSessionId = () => {
-                setSessionId('session_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9));
-            };
 
             const loadHistory = async () => {
                 try {
@@ -53,16 +79,63 @@
                 }
             };
 
+            const buildSearchParams = () => {
+                const params = new URLSearchParams();
+                
+                // Search type specific
+                if (searchType === 'link' && videoLink) {
+                    params.append('search_type', 'link');
+                    params.append('video_link', videoLink);
+                } else if (searchType === 'channel') {
+                    params.append('search_type', 'channel');
+                    params.append('channel_name', channelName);
+                    if (query) params.append('q', query);
+                } else if (searchType === 'political') {
+                    params.append('search_type', 'political');
+                    if (politicalParty) params.append('political_party', politicalParty);
+                    if (incidentName) params.append('incident_name', incidentName);
+                    if (query) params.append('q', query);
+                } else {
+                    params.append('search_type', 'normal');
+                    if (query) params.append('q', query);
+                }
+                
+                // Basic filters
+                if (language) params.append('lang', language);
+                if (country) params.append('country', country);
+                if (videoType) params.append('video_type', videoType);
+                if (videoDuration) params.append('video_duration', videoDuration);
+                if (orderBy) params.append('order', orderBy);
+                
+                // Date filters
+                if (year) params.append('year', year);
+                if (afterYear) params.append('after_year', afterYear);
+                if (beforeYear) params.append('before_year', beforeYear);
+                if (publishedAfter) params.append('published_after', publishedAfter + 'T00:00:00Z');
+                if (publishedBefore) params.append('published_before', publishedBefore + 'T23:59:59Z');
+                
+                // Stats filters
+                if (minViews) params.append('min_views', minViews);
+                if (maxViews) params.append('max_views', maxViews);
+                if (minLikes) params.append('min_likes', minLikes);
+                
+                return params;
+            };
+
             const handleSearch = async (e) => {
                 e.preventDefault();
-                if (!searchQuery) return;
-                
                 setLoading(true);
+                
                 try {
-                    const response = await fetch(`${backendUrl}/search?q=${encodeURIComponent(searchQuery)}&lang=ta&country=IN`);
+                    const params = buildSearchParams();
+                    const response = await fetch(`${backendUrl}/search?${params}`);
                     const data = await response.json();
                     setSearchResults(data);
                     setActiveTab('search');
+                    
+                    if (data.error) {
+                        alert(data.error);
+                    }
                 } catch (err) {
                     alert("Search failed: " + err.message);
                 }
@@ -143,7 +216,7 @@
                         setPreviewUrl(result.drive_link);
                         setClips([]);
                         setFinalTitle('');
-                        generateSessionId();
+                        setSessionId('session_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9));
                         loadHistory();
                     } else {
                         alert("Error: " + result.error);
@@ -155,9 +228,199 @@
             };
 
             const removeClip = (index) => {
-                const newClips = clips.filter((_, i) => i !== index);
-                setClips(newClips);
+                setClips(clips.filter((_, i) => i !== index));
             };
+
+            const FilterSection = () => (
+                <div className={`bg-zinc-900 p-4 rounded-xl border border-zinc-800 mb-6 ${!showFilters && 'hidden'}`}>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div>
+                            <label className="text-xs text-zinc-500 block mb-1">Language</label>
+                            <select value={language} onChange={e => setLanguage(e.target.value)} className="w-full bg-black border border-zinc-700 p-2 rounded-lg text-sm">
+                                <option value="">Any</option>
+                                <option value="ta">Tamil (தமிழ்)</option>
+                                <option value="en">English</option>
+                                <option value="hi">Hindi (हिन्दी)</option>
+                                <option value="te">Telugu (తెలుగు)</option>
+                                <option value="ml">Malayalam</option>
+                                <option value="kn">Kannada</option>
+                            </select>
+                        </div>
+                        
+                        <div>
+                            <label className="text-xs text-zinc-500 block mb-1">Country</label>
+                            <select value={country} onChange={e => setCountry(e.target.value)} className="w-full bg-black border border-zinc-700 p-2 rounded-lg text-sm">
+                                <option value="">Any</option>
+                                <option value="IN">India</option>
+                                <option value="US">USA</option>
+                                <option value="GB">UK</option>
+                                <option value="AU">Australia</option>
+                                <option value="CA">Canada</option>
+                                <option value="SG">Singapore</option>
+                                <option value="MY">Malaysia</option>
+                                <option value="LK">Sri Lanka</option>
+                            </select>
+                        </div>
+                        
+                        <div>
+                            <label className="text-xs text-zinc-500 block mb-1">Video Type</label>
+                            <select value={videoType} onChange={e => setVideoType(e.target.value)} className="w-full bg-black border border-zinc-700 p-2 rounded-lg text-sm">
+                                <option value="">All Videos</option>
+                                <option value="short">Shorts Only</option>
+                            </select>
+                        </div>
+                        
+                        <div>
+                            <label className="text-xs text-zinc-500 block mb-1">Duration</label>
+                            <select value={videoDuration} onChange={e => setVideoDuration(e.target.value)} className="w-full bg-black border border-zinc-700 p-2 rounded-lg text-sm">
+                                <option value="">Any</option>
+                                <option value="short">Short (&lt;4 min)</option>
+                                <option value="medium">Medium (4-20 min)</option>
+                                <option value="long">Long (&gt;20 min)</option>
+                            </select>
+                        </div>
+                        
+                        <div>
+                            <label className="text-xs text-zinc-500 block mb-1">Sort By</label>
+                            <select value={orderBy} onChange={e => setOrderBy(e.target.value)} className="w-full bg-black border border-zinc-700 p-2 rounded-lg text-sm">
+                                <option value="date">Date (Newest)</option>
+                                <option value="viewCount">Most Viewed</option>
+                                <option value="rating">Highest Rated</option>
+                            </select>
+                        </div>
+                        
+                        <div>
+                            <label className="text-xs text-zinc-500 block mb-1">Year</label>
+                            <input type="number" placeholder="2024" value={year} onChange={e => setYear(e.target.value)} className="w-full bg-black border border-zinc-700 p-2 rounded-lg text-sm" />
+                        </div>
+                        
+                        <div>
+                            <label className="text-xs text-zinc-500 block mb-1">After Year</label>
+                            <input type="number" placeholder="2020" value={afterYear} onChange={e => setAfterYear(e.target.value)} className="w-full bg-black border border-zinc-700 p-2 rounded-lg text-sm" />
+                        </div>
+                        
+                        <div>
+                            <label className="text-xs text-zinc-500 block mb-1">Before Year</label>
+                            <input type="number" placeholder="2025" value={beforeYear} onChange={e => setBeforeYear(e.target.value)} className="w-full bg-black border border-zinc-700 p-2 rounded-lg text-sm" />
+                        </div>
+                        
+                        <div>
+                            <label className="text-xs text-zinc-500 block mb-1">From Date</label>
+                            <input type="date" value={publishedAfter} onChange={e => setPublishedAfter(e.target.value)} className="w-full bg-black border border-zinc-700 p-2 rounded-lg text-sm" />
+                        </div>
+                        
+                        <div>
+                            <label className="text-xs text-zinc-500 block mb-1">To Date</label>
+                            <input type="date" value={publishedBefore} onChange={e => setPublishedBefore(e.target.value)} className="w-full bg-black border border-zinc-700 p-2 rounded-lg text-sm" />
+                        </div>
+                        
+                        <div>
+                            <label className="text-xs text-zinc-500 block mb-1">Min Views</label>
+                            <input type="number" placeholder="1000" value={minViews} onChange={e => setMinViews(e.target.value)} className="w-full bg-black border border-zinc-700 p-2 rounded-lg text-sm" />
+                        </div>
+                        
+                        <div>
+                            <label className="text-xs text-zinc-500 block mb-1">Max Views</label>
+                            <input type="number" placeholder="1000000" value={maxViews} onChange={e => setMaxViews(e.target.value)} className="w-full bg-black border border-zinc-700 p-2 rounded-lg text-sm" />
+                        </div>
+                        
+                        <div>
+                            <label className="text-xs text-zinc-500 block mb-1">Min Likes</label>
+                            <input type="number" placeholder="100" value={minLikes} onChange={e => setMinLikes(e.target.value)} className="w-full bg-black border border-zinc-700 p-2 rounded-lg text-sm" />
+                        </div>
+                    </div>
+                </div>
+            );
+
+            const SearchTypeSelector = () => (
+                <div className="bg-zinc-900 p-4 rounded-xl border border-zinc-800 mb-6">
+                    <div className="flex gap-2 mb-4 flex-wrap">
+                        {[
+                            {id: 'normal', name: '🔍 Normal Search', icon: '🔍'},
+                            {id: 'channel', name: '📺 Channel Search', icon: '📺'},
+                            {id: 'political', name: '🏛️ Political/Incident', icon: '🏛️'},
+                            {id: 'link', name: '🔗 Video Link', icon: '🔗'}
+                        ].map(type => (
+                            <button
+                                key={type.id}
+                                onClick={() => setSearchType(type.id)}
+                                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+                                    searchType === type.id 
+                                        ? 'bg-red-600 text-white' 
+                                        : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
+                                }`}
+                            >
+                                {type.icon} {type.name}
+                            </button>
+                        ))}
+                    </div>
+                    
+                    {searchType === 'normal' && (
+                        <input
+                            type="text"
+                            className="w-full bg-black border border-zinc-700 p-3 rounded-lg outline-none focus:border-red-500"
+                            placeholder="Search anything... (e.g., News, Songs, Tutorials)"
+                            value={query}
+                            onChange={(e) => setQuery(e.target.value)}
+                        />
+                    )}
+                    
+                    {searchType === 'channel' && (
+                        <div className="space-y-3">
+                            <input
+                                type="text"
+                                className="w-full bg-black border border-zinc-700 p-3 rounded-lg outline-none focus:border-red-500"
+                                placeholder="Channel name (e.g., ThinkoutTamizha)"
+                                value={channelName}
+                                onChange={(e) => setChannelName(e.target.value)}
+                            />
+                            <input
+                                type="text"
+                                className="w-full bg-black border border-zinc-700 p-3 rounded-lg outline-none focus:border-red-500"
+                                placeholder="Search within channel (optional)"
+                                value={query}
+                                onChange={(e) => setQuery(e.target.value)}
+                            />
+                        </div>
+                    )}
+                    
+                    {searchType === 'political' && (
+                        <div className="space-y-3">
+                            <input
+                                type="text"
+                                className="w-full bg-black border border-zinc-700 p-3 rounded-lg outline-none focus:border-red-500"
+                                placeholder="Political Party (e.g., DMK, ADMK, BJP)"
+                                value={politicalParty}
+                                onChange={(e) => setPoliticalParty(e.target.value)}
+                            />
+                            <input
+                                type="text"
+                                className="w-full bg-black border border-zinc-700 p-3 rounded-lg outline-none focus:border-red-500"
+                                placeholder="Incident/Event (e.g., Jallikattu, Sterlite)"
+                                value={incidentName}
+                                onChange={(e) => setIncidentName(e.target.value)}
+                            />
+                            <input
+                                type="text"
+                                className="w-full bg-black border border-zinc-700 p-3 rounded-lg outline-none focus:border-red-500"
+                                placeholder="Additional keywords (optional)"
+                                value={query}
+                                onChange={(e) => setQuery(e.target.value)}
+                            />
+                        </div>
+                    )}
+                    
+                    {searchType === 'link' && (
+                        <input
+                            type="text"
+                            className="w-full bg-black border border-zinc-700 p-3 rounded-lg outline-none focus:border-red-500"
+                            placeholder="Paste YouTube video link"
+                            value={videoLink}
+                            onChange={(e) => setVideoLink(e.target.value)}
+                        />
+                    )}
+                </div>
+            );
 
             const VideoPlayer = ({ url }) => (
                 <div className="fixed bottom-4 right-4 w-96 bg-zinc-900 rounded-xl shadow-2xl border border-zinc-700 z-50">
@@ -176,14 +439,14 @@
             return (
                 <div className="max-w-7xl mx-auto p-6">
                     {/* Header */}
-                    <div className="flex items-center justify-between mb-8">
+                    <div className="flex items-center justify-between mb-8 flex-wrap gap-4">
                         <div className="flex items-center gap-3">
                             <div className="bg-red-600 p-2 rounded-lg">
                                 <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 4H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-2M4 8h16M12 4v16" />
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                                 </svg>
                             </div>
-                            <h1 className="text-2xl font-bold">YouTube <span className="text-red-500">Cutter & Merger</span></h1>
+                            <h1 className="text-2xl font-bold">YouTube <span className="text-red-500">Advanced Search</span></h1>
                         </div>
                         
                         <input 
@@ -195,10 +458,33 @@
                         />
                     </div>
 
+                    {/* Search Section */}
+                    <div className="bg-zinc-900 p-6 rounded-xl border border-zinc-800 mb-6">
+                        <SearchTypeSelector />
+                        
+                        <div className="flex gap-3 mt-4">
+                            <button
+                                onClick={() => setShowFilters(!showFilters)}
+                                className="bg-zinc-800 px-4 py-2 rounded-lg text-sm hover:bg-zinc-700"
+                            >
+                                {showFilters ? 'Hide Filters' : 'Show Filters'} 🔧
+                            </button>
+                            <button
+                                onClick={handleSearch}
+                                disabled={loading}
+                                className="flex-1 bg-red-600 py-2 rounded-lg font-semibold hover:bg-red-700 disabled:opacity-50"
+                            >
+                                {loading ? 'Searching...' : 'Search YouTube'}
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <FilterSection />
+
                     {/* Tabs */}
                     <div className="flex gap-2 mb-6 border-b border-zinc-800">
                         {[
-                            {id: 'search', name: '🔍 Search & Add Clips'},
+                            {id: 'search', name: `🔍 Results (${searchResults.length})`},
                             {id: 'clips', name: `✂️ Clips (${clips.length})`},
                             {id: 'history', name: '📋 History'}
                         ].map(tab => (
@@ -216,39 +502,23 @@
                         ))}
                     </div>
 
-                    {/* Search Tab */}
+                    {/* Search Results Tab */}
                     {activeTab === 'search' && (
                         <>
-                            <form onSubmit={handleSearch} className="bg-zinc-900 p-6 rounded-xl border border-zinc-800 mb-6">
-                                <div className="flex gap-3">
-                                    <input
-                                        type="text"
-                                        className="flex-1 bg-black border border-zinc-700 p-3 rounded-lg outline-none focus:border-red-500"
-                                        placeholder="Search YouTube videos..."
-                                        value={searchQuery}
-                                        onChange={(e) => setSearchQuery(e.target.value)}
-                                    />
-                                    <button type="submit" className="bg-red-600 px-6 rounded-lg font-semibold hover:bg-red-700">
-                                        {loading ? '...' : 'Search'}
-                                    </button>
-                                </div>
-                            </form>
-
-                            {/* Video Selection & Time Controls */}
                             {selectedVideo && (
                                 <div className="bg-green-900/20 border border-green-500/30 p-4 rounded-lg mb-6">
                                     <div className="flex justify-between items-start mb-4">
                                         <div>
                                             <p className="text-sm text-green-400">Selected Video:</p>
                                             <p className="font-semibold">{selectedVideo.title}</p>
-                                            <p className="text-xs text-zinc-400">{selectedVideo.channel}</p>
+                                            <p className="text-xs text-zinc-400">{selectedVideo.channel} | 👁️ {selectedVideo.viewCount?.toLocaleString()} views</p>
                                         </div>
                                         <button onClick={() => setSelectedVideo(null)} className="text-red-400 text-sm">Change</button>
                                     </div>
                                     
                                     <div className="grid grid-cols-2 gap-4 mb-4">
                                         <div>
-                                            <label className="text-xs text-zinc-500 block mb-2">Start Time (MM:SS or seconds)</label>
+                                            <label className="text-xs text-zinc-500 block mb-2">Start Time (MM:SS)</label>
                                             <input
                                                 type="text"
                                                 className="w-full bg-black border border-zinc-700 p-2 rounded-lg"
@@ -280,20 +550,26 @@
                                 </div>
                             )}
 
-                            {/* Search Results */}
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                                 {searchResults.map(video => (
                                     <div key={video.id} className="bg-zinc-900 rounded-xl overflow-hidden border border-zinc-800 hover:border-red-500/50 transition-all">
                                         <img src={video.thumbnail} className="w-full aspect-video object-cover" />
                                         <div className="p-4">
                                             <h3 className="font-semibold text-sm line-clamp-2 mb-2">{video.title}</h3>
-                                            <p className="text-xs text-zinc-500 mb-3">{video.channel}</p>
-                                            <button
-                                                onClick={() => setSelectedVideo(video)}
-                                                className="w-full bg-red-600 py-2 rounded-lg text-sm font-semibold hover:bg-red-700"
-                                            >
-                                                Select for Clip
-                                            </button>
+                                            <p className="text-xs text-zinc-500 mb-1">{video.channel}</p>
+                                            <p className="text-xs text-zinc-600">👁️ {video.viewCount?.toLocaleString()} views | 👍 {video.likeCount?.toLocaleString()}</p>
+                                            <p className="text-xs text-zinc-600 mb-3">{new Date(video.publishedAt).toLocaleDateString()}</p>
+                                            <div className="flex gap-2">
+                                                <button
+                                                    onClick={() => setSelectedVideo(video)}
+                                                    className="flex-1 bg-red-600 py-2 rounded-lg text-sm font-semibold hover:bg-red-700"
+                                                >
+                                                    Select Clip
+                                                </button>
+                                                <a href={video.url} target="_blank" className="bg-zinc-800 px-3 py-2 rounded-lg text-sm hover:bg-zinc-700">
+                                                    Watch
+                                                </a>
+                                            </div>
                                         </div>
                                     </div>
                                 ))}
@@ -374,17 +650,9 @@
                                                         <span className="text-xs bg-purple-600 ml-2 px-2 py-1 rounded">Merged</span>
                                                     )}
                                                 </h3>
-                                                {item.type === 'merged' ? (
-                                                    <p className="text-xs text-zinc-500">
-                                                        Merged {item.total_clips} clips | 
-                                                        Processed: {new Date(item.timestamp).toLocaleString()}
-                                                    </p>
-                                                ) : (
-                                                    <p className="text-xs text-zinc-500">
-                                                        Cut: {item.start_time} → {item.end_time} | 
-                                                        Processed: {new Date(item.timestamp).toLocaleString()}
-                                                    </p>
-                                                )}
+                                                <p className="text-xs text-zinc-500">
+                                                    Processed: {new Date(item.timestamp).toLocaleString()}
+                                                </p>
                                                 <div className="flex gap-3 mt-3">
                                                     <a href={item.drive_link} target="_blank" className="text-green-400 text-sm hover:underline">
                                                         ▶️ Watch on Drive
